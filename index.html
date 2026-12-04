@@ -141,6 +141,8 @@
     .hm-dots::after { content: ''; display: inline-block; width: 1.2em; text-align: left; animation: hmDots 1.4s steps(4) infinite; }
     .hm-paused .hm-loader *, .hm-paused .hm-word, .hm-paused .hm-blob { animation-play-state: paused !important; }
     .hm-paused .hm-bar { visibility: hidden; }
+    .hm-paused .hm-shine { display: none; }
+    .hm-paused .hm-glow { opacity: .6; transform: none; }
 
     @keyframes hmSpin  { to { transform: rotate(360deg); } }
     @keyframes hmPulse { 0%, 100% { transform: scale(.9); opacity: .65; } 50% { transform: scale(1.08); opacity: 1; } }
@@ -256,7 +258,7 @@
     <img src="icons/icon-192.png" alt="HARMONI">
     <div class="txt" id="installTxt"><b>Instal HARMONI</b>Akses cepat dari layar utama, tampil layar penuh seperti aplikasi.</div>
     <button class="btn" id="installBtn">Instal</button>
-    <button class="x" id="installClose" aria-label="Tutup">&times;</button>
+    <button class="x" id="installClose" aria-label="Nanti saja" title="Nanti saja">&times;</button>
   </div>
 
   <div id="toast"><span id="toastTxt">Versi baru tersedia</span><button id="toastBtn">Perbarui</button></div>
@@ -336,35 +338,87 @@
       });
     }
 
-    // 4. Banner instal (Android/Chrome/Edge) + petunjuk iOS
-    var standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
-    var dismissed = false;
-    try { dismissed = localStorage.getItem('pwa_install_dismissed') === '1'; } catch (e) {}
+    // 4. Banner instal: prompt asli Chrome/Edge bila tersedia, selain itu petunjuk sesuai browser
+    var ua = navigator.userAgent || '';
+    var standalone = window.matchMedia('(display-mode: standalone)').matches ||
+                     window.matchMedia('(display-mode: window-controls-overlay)').matches ||
+                     window.navigator.standalone === true;
+    var isIOS = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    var isAndroid = /android/i.test(ua);
+    var inApp = /FBAN|FBAV|Instagram|Line\/|WhatsApp|TikTok|Telegram|; wv\)/i.test(ua);
+    var isSamsung = /SamsungBrowser/i.test(ua);
+    var isFirefox = /Firefox|FxiOS/i.test(ua);
+    var isEdge = /Edg\//i.test(ua);
+    var isIOSSafari = isIOS && !/CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua) && !inApp;
+    var SNOOZE_MS = 3 * 24 * 60 * 60 * 1000; // "Nanti" = sembunyikan 3 hari
+    var forceShow = params.get('install') === '1';
     var deferred = null;
-    function closeBar() {
-      $('installBar').classList.remove('show');
-      try { localStorage.setItem('pwa_install_dismissed', '1'); } catch (e) {}
+    var shown = false;
+
+    function snoozed() {
+      if (forceShow) return false;
+      try { var t = Number(localStorage.getItem('pwa_install_snooze_until') || 0); return Date.now() < t; } catch (e) { return false; }
     }
-    $('installClose').onclick = closeBar;
+    function snooze() {
+      try { localStorage.setItem('pwa_install_snooze_until', String(Date.now() + SNOOZE_MS)); localStorage.removeItem('pwa_install_dismissed'); } catch (e) {}
+    }
+    function setBar(title, text, btnLabel) {
+      $('installTxt').innerHTML = '<b>' + title + '</b>' + text;
+      $('installBtn').textContent = btnLabel;
+    }
+    function manualGuide() {
+      if (inApp) return ['Buka di browser dulu', 'Aplikasi ini dibuka dari WhatsApp/Instagram. Ketuk menu <b style="display:inline">⋮</b> lalu <b style="display:inline">Buka di Chrome/Safari</b>, kemudian instal dari sana.', 'Salin Link'];
+      if (isIOSSafari) return ['Pasang di iPhone/iPad', 'Ketuk ikon <b style="display:inline">Bagikan ⬆️</b> di bawah, lalu pilih <b style="display:inline">Tambah ke Layar Utama</b>.', 'OK'];
+      if (isIOS) return ['Pasang di iPhone/iPad', 'Ketuk ikon <b style="display:inline">Bagikan</b> lalu <b style="display:inline">Tambah ke Layar Utama</b>. Jika tidak ada, buka link ini di <b style="display:inline">Safari</b>.', 'OK'];
+      if (isSamsung) return ['Instal HARMONI', 'Ketuk menu <b style="display:inline">☰</b> di bawah lalu <b style="display:inline">Tambahkan halaman ke → Layar Utama</b>.', 'OK'];
+      if (isFirefox && isAndroid) return ['Instal HARMONI', 'Ketuk menu <b style="display:inline">⋮</b> lalu <b style="display:inline">Instal</b> / <b style="display:inline">Tambahkan ke layar utama</b>.', 'OK'];
+      if (isFirefox) return ['Gunakan Chrome / Edge', 'Firefox di komputer belum mendukung instal aplikasi web. Buka link ini di <b style="display:inline">Chrome</b> atau <b style="display:inline">Edge</b>.', 'OK'];
+      if (isAndroid) return ['Instal HARMONI', 'Ketuk menu <b style="display:inline">⋮</b> di kanan atas Chrome lalu pilih <b style="display:inline">Instal aplikasi</b> / <b style="display:inline">Tambahkan ke layar utama</b>.', 'OK'];
+      if (isEdge) return ['Instal HARMONI', 'Klik ikon <b style="display:inline">Aplikasi tersedia ⊕</b> di address bar, atau menu <b style="display:inline">… → Aplikasi → Instal HARMONI</b>.', 'OK'];
+      return ['Instal HARMONI', 'Klik ikon <b style="display:inline">Instal ⊕</b> di ujung kanan address bar Chrome, atau menu <b style="display:inline">⋮ → Simpan dan bagikan → Instal HARMONI</b>.', 'OK'];
+    }
+    function showBar() {
+      if (standalone || shown || snoozed()) return;
+      shown = true;
+      if (deferred) setBar('Instal HARMONI', 'Akses cepat dari layar utama, tampil layar penuh seperti aplikasi.', 'Instal');
+      else { var g = manualGuide(); setBar(g[0], g[1], g[2]); }
+      $('installBar').classList.add('show');
+    }
+
+    $('installClose').onclick = function () { $('installBar').classList.remove('show'); snooze(); };
 
     window.addEventListener('beforeinstallprompt', function (e) {
       e.preventDefault();
       deferred = e;
-      if (!standalone && !dismissed) setTimeout(function () { $('installBar').classList.add('show'); }, 4000);
+      if (shown) setBar('Instal HARMONI', 'Akses cepat dari layar utama, tampil layar penuh seperti aplikasi.', 'Instal');
+      else setTimeout(showBar, 2500);
     });
-    $('installBtn').onclick = function () {
-      if (!deferred) { closeBar(); return; }
-      deferred.prompt();
-      deferred.userChoice.finally(function () { deferred = null; $('installBar').classList.remove('show'); });
-    };
-    window.addEventListener('appinstalled', function () { $('installBar').classList.remove('show'); });
 
-    var isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    if (isIOS && !standalone && !dismissed) {
-      $('installTxt').innerHTML = '<b>Pasang di iPhone/iPad</b>Ketuk ikon <b style="display:inline">Bagikan</b> lalu pilih <b style="display:inline">Tambah ke Layar Utama</b>.';
-      $('installBtn').textContent = 'OK';
-      setTimeout(function () { $('installBar').classList.add('show'); }, 4000);
-    }
+    $('installBtn').onclick = function () {
+      if (deferred) {
+        deferred.prompt();
+        deferred.userChoice.then(function (c) {
+          if (c && c.outcome === 'dismissed') snooze();
+        }).finally(function () { deferred = null; $('installBar').classList.remove('show'); });
+        return;
+      }
+      if (inApp && navigator.clipboard) {
+        navigator.clipboard.writeText(location.href.split('?')[0]).then(function () {
+          $('installBtn').textContent = 'Tersalin ✓';
+        }).catch(function () {});
+        return;
+      }
+      $('installBar').classList.remove('show');
+      snooze();
+    };
+
+    window.addEventListener('appinstalled', function () {
+      $('installBar').classList.remove('show');
+      try { localStorage.setItem('pwa_installed', '1'); } catch (e) {}
+    });
+
+    // Jika Chrome belum memberi prompt asli dalam 6 detik, tampilkan petunjuk manual
+    if (!standalone) setTimeout(showBar, forceShow ? 1500 : 6000);
   })();
   </script>
 </body>
