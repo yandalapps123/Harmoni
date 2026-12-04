@@ -26,9 +26,22 @@ jobs:
 
       - name: Siapkan folder publikasi
         run: |
+          # Cari folder yang berisi manifest.webmanifest (boleh di root atau di subfolder, mis. pwa-github/)
+          MANIFEST=$(find . -name manifest.webmanifest -not -path './.git/*' -not -path './_site/*' | head -1)
+          if [ -z "$MANIFEST" ]; then
+            echo "::error::manifest.webmanifest tidak ditemukan. Upload file PWA (index.html, manifest.webmanifest, sw.js, config.js, offline.html, icons/) ke repo."
+            exit 1
+          fi
+          SRC=$(dirname "$MANIFEST")
+          echo "Folder sumber PWA: $SRC"
+          for f in index.html offline.html config.js manifest.webmanifest sw.js; do
+            [ -f "$SRC/$f" ] || { echo "::error::File $f tidak ada di $SRC"; exit 1; }
+          done
+          [ -d "$SRC/icons" ] || { echo "::error::Folder icons/ tidak ada di $SRC"; exit 1; }
           mkdir -p _site
-          cp -r index.html offline.html config.js manifest.webmanifest sw.js icons _site/
+          cp -r "$SRC/index.html" "$SRC/offline.html" "$SRC/config.js" "$SRC/manifest.webmanifest" "$SRC/sw.js" "$SRC/icons" _site/
           touch _site/.nojekyll
+          ls -la _site _site/icons
 
       - name: Stempel versi service worker
         run: sed -i "s/__BUILD__/${GITHUB_SHA::8}/" _site/sw.js
