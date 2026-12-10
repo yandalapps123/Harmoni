@@ -308,6 +308,19 @@
     }
     load();
 
+    // Tombol "Muat ulang" di dalam aplikasi: muat ulang iframe pada halaman yang sedang dibuka
+    window.addEventListener('message', function (ev) {
+      var d = ev.data || {};
+      if (d.type !== 'harmoni:reload') return;
+      if (!/^https:\/\/([a-z0-9-]+\.)*(googleusercontent\.com|script\.google\.com)$/.test(ev.origin)) return;
+      try { ev.source.postMessage({ type: 'harmoni:reload-ack' }, ev.origin); } catch (e) {}
+      var p = /^[a-zA-Z]+$/.test(d.page || '') ? d.page : '';
+      src = gas + (p ? (gas.indexOf('?') === -1 ? '?' : '&') + 'page=' + encodeURIComponent(p) : '');
+      frame.classList.remove('ready');
+      splash.classList.remove('hm-hide');
+      load();
+    });
+
     window.addEventListener('offline', function () {
       showMessage('Koneksi terputus', 'Anda sedang offline. Data akan dimuat kembali saat koneksi pulih.', true);
     });
